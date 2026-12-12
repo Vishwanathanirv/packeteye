@@ -72,6 +72,18 @@ test.describe("capture workbench", () => {
     expect(errors).toEqual([]);
   });
 
+  test("the capture is told in time order and a step opens its alert", async ({ page }) => {
+    await page.goto("/analyze");
+    await page.getByRole("button", { name: "Beacon and DNS exfiltration" }).click();
+    const story = page.getByRole("list", { name: "The capture in time order" });
+    await expect(story).toBeVisible({ timeout: 90_000 });
+    await expect(story.getByRole("listitem").first()).toContainText("+00:");
+    await expect(story).toContainText("Exfiltration");
+    await story.getByRole("button", { name: /Exfiltration/ }).click();
+    await expect(page.getByRole("heading", { name: "What happened" })).toBeVisible();
+    await expect(page.getByRole("list", { name: "Alerts" }).locator("[aria-current=true]")).toContainText(/DNS tunnelling/);
+  });
+
   test("keys move through alerts, open streams and never fire while typing", async ({ page }) => {
     await page.goto("/analyze");
     await page.getByRole("button", { name: "Recon, ARP spoof and logins in the clear" }).click();

@@ -6,6 +6,8 @@ import { Capture, isRefusal } from "./capture";
 import { AlertCard } from "./Card";
 import { HelpDialog, HexDialog, StreamDialog } from "./Inspect";
 import { Timeline } from "./Timeline";
+import { Story } from "./Story";
+import { buildStory } from "./storyline";
 import { KillChain, Topology } from "./Topology";
 import type { Progress, Summary } from "./types";
 
@@ -92,6 +94,13 @@ export function Workbench() {
     return [...list].sort((a, b) => SEV[b.severity] - SEV[a.severity] || a.firstSeen - b.firstSeen);
   }, [data, range]);
   const current: Alert | null = alerts[Math.min(sel, alerts.length - 1)] ?? null;
+  const story = useMemo(() => (data ? buildStory(data.alerts, data.start) : []), [data]);
+  const pickAlert = (a: Alert) => {
+    if (!data) return;
+    const all = [...data.alerts].sort((x, y) => SEV[y.severity] - SEV[x.severity] || x.firstSeen - y.firstSeen);
+    setRange(null);
+    setSel(Math.max(0, all.findIndex((x) => x.id === a.id)));
+  };
   const frames = current?.frames ?? [];
 
   // Keys are ignored while typing in a field, and when a window is open (it has its own Escape).
@@ -224,6 +233,15 @@ export function Workbench() {
                 <li key={e}>{e}</li>
               ))}
             </ul>
+          )}
+
+          {story.length > 0 && (
+            <Panel title="The capture in order">
+              <div className="px-4 pb-4">
+                <Story steps={story} onPick={pickAlert} />
+                <p className="mt-2 text-[11.5px] text-faint">Each stage is placed where its first alert begins. These are the alerts below, rearranged by time.</p>
+              </div>
+            </Panel>
           )}
 
           <Panel title="Timeline">

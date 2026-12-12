@@ -10,6 +10,7 @@ Live: https://packeteye.vercel.app
 - Finds beaconing, DNS tunnelling, generated domain names, fast-flux, ARP spoofing, name poisoning, internal sweeps, logins in the clear, and data hidden in ping or cookies
 - Fingerprints TLS clients (JA4) and scores unusual flows, with the reason for each score
 - Each alert says what happened, cites the frame numbers, and gives a Wireshark filter, a Suricata rule and block commands to review before use
+- Tells the capture in time order: one step per stage of an intrusion, placed where its first alert begins. It only rearranges the alerts; a step opens its alert
 - Follow a stream or open any frame's bytes. Logins and cookies are hidden until you ask
 - Exports Wireshark filters, Suricata rules, an nftables script, SARIF and CSV, with credentials hidden
 - An ignore list (.packeteye.yaml) for names and alert types you accept
