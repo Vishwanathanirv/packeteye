@@ -8,10 +8,11 @@ export function maskPayload(bytes: Uint8Array): Uint8Array {
       for (let i = start; i < start + m[1].length; i++) out[i] = 0x2a;
     }
   };
-  hide(/authorization:\s*(?:basic|bearer|digest)\s+([^\r\n]+)/gi);
+  hide(/(?:proxy-)?authorization:\s*([^\r\n]+)/gi);
+  hide(/x-[a-z-]*(?:key|token|auth|secret)[a-z-]*:\s*([^\r\n]+)/gi);
   hide(/(?:^|\r\n)cookie:\s*([^\r\n]+)/gi);
   hide(/set-cookie:\s*([^\r\n]+)/gi);
-  hide(/(?:^|\r?\n)PASS\s+([^\r\n]+)/g);
+  hide(/(?:^|\r?\n)PASS\s+([^\r\n]+)/gi);
   hide(/(?:password|passwd|pwd|secret|token|api[_-]?key)=([^&\s\r\n]+)/gi);
   return out;
 }
@@ -19,7 +20,7 @@ export function maskPayload(bytes: Uint8Array): Uint8Array {
 /** The same for text that will be shown or exported. */
 export function maskText(s: string): string {
   return s
-    .replace(/(authorization:\s*(?:basic|bearer|digest)\s+)\S+/gi, "$1****")
+    .replace(/((?:proxy-)?authorization:\s*)[^\r\n]+/gi, "$1****")
     .replace(/((?:set-)?cookie:\s*)[^\r\n]+/gi, "$1****")
     .replace(/((?:password|passwd|pwd|secret|token|api[_-]?key)=)[^&\s]+/gi, "$1****");
 }

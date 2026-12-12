@@ -109,9 +109,11 @@ export function AlertCard({ alert, onFrame, onFollow }: { alert: Alert; onFrame:
               #{f}
             </button>
           ))}
-          <button className="chip" onClick={() => onFollow(n.receipts.frames[0])}>
-            Follow stream
-          </button>
+          {n.receipts.frames.length > 0 && (
+            <button className="chip" onClick={() => onFollow(n.receipts.frames[0])}>
+              Follow stream
+            </button>
+          )}
         </div>
         <p className="mt-1.5 text-[12px] text-faint">{n.receipts.note}</p>
       </section>

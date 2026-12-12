@@ -12,6 +12,8 @@ export class Window<T> {
     let i = 0;
     while (i < this.items.length && this.items[i].ts < cut) i++;
     if (i) this.items.splice(0, i);
+    // Detectors rescan the window on every packet, so a flood of packets in one instant must not grow it without limit.
+    if (this.items.length > 600) this.items.splice(0, this.items.length - 600);
   }
 }
 

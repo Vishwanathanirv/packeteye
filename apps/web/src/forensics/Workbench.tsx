@@ -97,9 +97,9 @@ export function Workbench() {
   // Keys are ignored while typing in a field, and when a window is open (it has its own Escape).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
       const k = e.key.toLowerCase();
-      if (k === "?") return setHelp((h) => !h);
+      if (k === "?") return hex === null && follow === null ? setHelp((h) => !h) : undefined;
       if (hex !== null || follow !== null || help || !current) return;
       if (k === "j") setSel((s) => Math.min(alerts.length - 1, s + 1));
       else if (k === "k") setSel((s) => Math.max(0, s - 1));
@@ -107,10 +107,13 @@ export function Workbench() {
       else if (k === "p" && frames[0]) setHex(frames[0]);
       else if (k === "r") {
         const rule = remediation(current).suricata || remediation(current).wireshark;
-        void navigator.clipboard?.writeText(rule).then(() => {
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1500);
-        });
+        void navigator.clipboard
+          ?.writeText(rule)
+          .then(() => {
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          })
+          .catch(() => undefined);
       } else return;
       e.preventDefault();
     };
@@ -123,7 +126,7 @@ export function Workbench() {
     listRef.current?.querySelector<HTMLElement>('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
   }, [sel, data]);
 
-  const stem = data ? data.file.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_-]+/g, "-").slice(0, 40) || "capture" : "capture";
+  const stem = data ? (data.lab ? "simulated-" : "") + data.file.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_-]+/g, "-").slice(0, 40) || "capture" : "capture";
 
   return (
     <div className="space-y-5">
@@ -151,7 +154,7 @@ export function Workbench() {
           >
             <input type="file" accept=".pcap,.pcapng,.cap,application/vnd.tcpdump.pcap" className="hidden" onChange={(e) => e.target.files?.[0] && openFile(e.target.files[0])} />
             <span className="text-base font-medium">Drop a .pcap or .pcapng here, or click to choose</span>
-            <span className="text-xs text-faint">Stays in this tab. Up to 120 MB and 300,000 packets.</span>
+            <span className="text-xs text-faint">Stays in this tab. Up to 120 MB and 300,000 packets. Wi-Fi captures and .gz are not read.</span>
           </label>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[12px] text-faint">Simulated lab captures</span>
@@ -231,7 +234,7 @@ export function Workbench() {
 
           {data.alerts.length === 0 ? (
             <Panel>
-              <p className="px-4 py-10 text-center text-sm text-muted">Nothing suspicious found in this capture.</p>
+              <p className="px-4 py-10 text-center text-sm text-muted">No alerts. This is not proof of safety.</p>
             </Panel>
           ) : (
             <div className="grid gap-5 lg:grid-cols-[minmax(0,20rem)_1fr]">
@@ -279,7 +282,7 @@ export function Workbench() {
                 <button className="btn" onClick={() => save(`${stem}.nft.sh`, "text/x-shellscript", alertsToNft(data.alerts))}>
                   nftables script
                 </button>
-                <button className="btn" onClick={() => save(`${stem}.sarif.json`, "application/json", JSON.stringify(alertsToSarif(data.alerts, data.file), null, 2))}>
+                <button className="btn" onClick={() => save(`${stem}.sarif.json`, "application/json", JSON.stringify(alertsToSarif(data.alerts, `${stem}.pcap`), null, 2))}>
                   SARIF
                 </button>
                 <button className="btn" onClick={() => save(`${stem}.csv`, "text/csv", alertsToCsv(data.alerts))}>

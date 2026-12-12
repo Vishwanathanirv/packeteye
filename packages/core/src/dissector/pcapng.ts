@@ -80,7 +80,9 @@ export function readPcapng(data: Uint8Array, sink: FrameSink, maxFrames = Infini
       else {
         if (frames >= maxFrames) return fail("too-many-packets", "The capture holds more packets than this tool will load.");
         const ticks = hi * 4294967296 + lo; // seconds * 1/unit
-        sink(data.subarray(f, f + cap), iface.link, ticks * iface.unit * 1000, orig, f);
+        const ms = ticks * iface.unit * 1000;
+        // A hostile timestamp must not leave the range a Date can hold.
+        sink(data.subarray(f, f + cap), iface.link, Number.isFinite(ms) && Math.abs(ms) <= 8.64e15 ? ms : 0, orig, f);
         frames++;
       }
     } else if (btype === 3) {

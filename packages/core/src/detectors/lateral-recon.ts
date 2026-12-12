@@ -75,10 +75,13 @@ export class LateralRecon {
 
     if (p.cred) {
       const k = `${p.src}>${p.dst}:${p.cred.port}|${p.cred.kind}|${p.cred.user}`;
-      if (!this.seenCred.has(k) && this.seenCred.size < 5000) {
+      if (this.seenCred.size >= 5000) this.seenCred.clear();
+      if (!this.seenCred.has(k)) {
         this.seenCred.add(k);
+        // A service token can sit in the user field, so long names are cut.
+        const who = p.cred.user.length > 20 ? `${p.cred.user.slice(0, 3)}...` : p.cred.user;
         const how = p.cred.kind === "http-basic" ? "an HTTP Basic login" : p.cred.kind === "ftp" ? "an FTP login" : "a Telnet login";
-        this.raise("cleartext_creds", "high", p.ts, p.src, `${p.dst}:${p.cred.port}`, `Password sent in the clear by ${p.src}`, `${p.src} sent ${how} to ${p.dst}:${p.cred.port} that anyone on the path can read (user ${p.cred.user}, password ${p.cred.masked}).`, { kind: p.cred.kind, user: p.cred.user, password: p.cred.masked, port: p.cred.port }, frameOf(p), `cred|${k}`);
+        this.raise("cleartext_creds", "high", p.ts, p.src, `${p.dst}:${p.cred.port}`, `Password sent in the clear by ${p.src}`, `${p.src} sent ${how} to ${p.dst}:${p.cred.port} that anyone on the path can read (user ${who}, password ${p.cred.masked}).`, { kind: p.cred.kind, user: who, password: p.cred.masked, port: p.cred.port }, frameOf(p), `cred|${k}`);
       }
     }
 

@@ -43,7 +43,7 @@ const TOOLS: { to: string; t: string; short: string; icon: string }[] = [
   { to: "/rules", t: "Rules", short: "Rules", icon: "M5 4h14v16H5zM8 8h8M8 12h8M8 16h5" },
   { to: "/analyze", t: "Analyse a pcap", short: "Pcap", icon: "M12 3v12M7 10l5 5 5-5M4 19h16" },
   { to: "/detection", t: "Coverage", short: "Coverage", icon: "M4 20V10M10 20V4M16 20v-8M22 20H2" },
-  { to: "/rigor", t: "Rigor", short: "Rigor", icon: "M4 19h16M7 19V9M12 19V5M17 19v-7" },
+  { to: "/rigor", t: "Measured", short: "Measured", icon: "M4 19h16M7 19V9M12 19V5M17 19v-7" },
 ];
 
 function Icon({ d, className = "h-[18px] w-[18px]" }: { d: string; className?: string }) {

@@ -91,6 +91,8 @@ export class DetectionEngine {
   private chart: Alert["series"];
   /** Which name an address was last seen under, from DNS answers and TLS server names. */
   private names = new Map<string, string>();
+  /** Server names seen in TLS hellos, kept apart: a sender chooses its own, so they can only veto a suppression, never grant one. */
+  private sni = new Map<string, string>();
   /** Alerts left out because they match the built-in list of push and update services or the analyst's list. */
   readonly suppressed = { beaconing: 0, byType: 0 };
   private dnsCovert: DnsCovert;
@@ -161,7 +163,7 @@ export class DetectionEngine {
     if (this.started < 0) this.started = p.ts;
     this.here = p.no !== undefined ? [p.no] : [];
     if (p.dns?.response) for (const ans of p.dns.answers) if ((ans.type === 1 || ans.type === 28) && p.dnsQuery && this.names.size < 50_000) this.names.set(ans.data, p.dnsQuery);
-    if (p.tls?.sni && this.names.size < 50_000) this.names.set(p.dst, p.tls.sni);
+    if (p.tls?.sni && this.sni.size < 50_000) this.sni.set(p.dst, p.tls.sni);
     this.dnsCovert.packet(p);
     this.lateral.packet(p);
     this.icmpHttp.packet(p);
@@ -293,7 +295,10 @@ export class DetectionEngine {
         const mean = b.periodMs;
         const cv = b.jitter;
         const known = this.names.get(f.dst);
-        if (b.periodic && (matchesName(known, BENIGN_NAMES) || matchesName(known, c.suppress?.domains ?? []))) {
+        const sni = this.sni.get(f.dst);
+        const listed = (n: string | undefined) => matchesName(n, BENIGN_NAMES) || matchesName(n, c.suppress?.domains ?? []);
+        // Left out only when a DNS answer names the address as a listed service and any server name in the hello agrees.
+        if (b.periodic && listed(known) && (!sni || listed(sni))) {
           this.suppressed.beaconing++;
         } else if (b.periodic) {
           this.chart = { kind: "intervals", bins: b.profile, periodMs: b.periodMs };

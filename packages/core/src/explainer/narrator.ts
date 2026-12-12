@@ -16,11 +16,11 @@ const ev = (a: Alert, k: string) => a.evidence[k];
 export function sentence(a: Alert): string {
   switch (a.type) {
     case "beaconing":
-      return `${a.src} called ${a.dst} ${ev(a, "connections")} times, about every ${ev(a, "intervalSec")} seconds, with ${ev(a, "jitterPct")}% jitter${Number(ev(a, "missedCallbacks")) ? ` and ${ev(a, "missedCallbacks")} missed` : ""}: the rhythm of malware checking in.`;
+      return `${a.src} called ${a.dst} ${ev(a, "connections")} times, about every ${ev(a, "intervalSec")} seconds, with ${ev(a, "jitterPct")}% jitter${Number(ev(a, "missedCallbacks")) ? ` and ${ev(a, "missedCallbacks")} missed` : ""}. That rhythm is typical of malware checking in, and also of update checkers and sync clients.`;
     case "dns_tunnel":
-      return `${a.src} sent a burst of lookups with random-looking names to ${a.dst}: data being smuggled out through DNS.`;
+      return `${a.src} sent a burst of lookups with random-looking names to ${a.dst}. This looks like data sent out through DNS. Some CDN and telemetry names look similar.`;
     case "dga":
-      return `${a.src} asked for ${ev(a, "distinctDomains")} names that do not exist and look machine-made: malware hunting for its controller.`;
+      return `${a.src} asked for ${ev(a, "distinctDomains")} names that do not exist and look machine-made. That looks like malware searching for its controller. Only names made of random characters are caught.`;
     case "fast_flux":
       return `${a.src} keeps changing address: ${ev(a, "addresses")} different ones in ten minutes, each valid for seconds.`;
     case "port_scan":
@@ -42,7 +42,7 @@ export function sentence(a: Alert): string {
     case "anomaly":
       return `A flow from ${a.src} to ${a.dst} looks unlike the rest of this network${ev(a, "drivers") ? `, mostly because of ${String(ev(a, "drivers")).split(",")[0]}` : ""}.`;
     case "tls_fingerprint":
-      return `${a.src} made an encrypted connection with a handshake that almost nothing else on this network uses.`;
+      return `${a.src} made an encrypted connection with a handshake that little else on this network uses. A one-off tool can do that too.`;
     default:
       return a.description;
   }

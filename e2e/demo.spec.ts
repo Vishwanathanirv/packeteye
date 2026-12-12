@@ -12,7 +12,7 @@ test("every tool opens without errors", async ({ page }) => {
     ["/rules", "Detection rules"],
     ["/analyze", "Analyse a capture"],
     ["/detection", "Detection coverage"],
-    ["/rigor", "Rigor"],
+    ["/rigor", "Measured"],
   ]) {
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
@@ -108,7 +108,7 @@ test.describe("capture workbench", () => {
   test("a clean capture raises nothing, and the ignore list is checked", async ({ page }) => {
     await page.goto("/analyze");
     await page.getByRole("button", { name: "Clean office and cloud traffic" }).click();
-    await expect(page.getByText("Nothing suspicious found in this capture.")).toBeVisible({ timeout: 90_000 });
+    await expect(page.getByText("No alerts. This is not proof of safety.")).toBeVisible({ timeout: 90_000 });
   });
 
   test("a hostile file is refused quickly with a reason", async ({ page }) => {
@@ -126,7 +126,7 @@ test.describe("capture workbench", () => {
     await page.getByRole("button", { name: "Cancel" }).click();
     await expect(page.getByText("Drop a .pcap or .pcapng here, or click to choose")).toBeVisible();
     await page.getByRole("button", { name: "Clean office and cloud traffic" }).click();
-    await expect(page.getByText("Nothing suspicious found in this capture.")).toBeVisible({ timeout: 90_000 });
+    await expect(page.getByText("No alerts. This is not proof of safety.")).toBeVisible({ timeout: 90_000 });
   });
 
   test("exports hide credentials and fit a phone screen", async ({ page }) => {

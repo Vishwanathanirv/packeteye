@@ -39,24 +39,25 @@ export function Rigor() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="display text-[1.6rem] font-bold leading-tight">Rigor</h1>
-        <p className="mt-2 max-w-2xl text-[0.95rem] text-muted">Every number here comes from one run of the engine. Run it again with npm run rigor.</p>
+        <h1 className="display text-[1.6rem] font-bold leading-tight">Measured</h1>
+        <p className="mt-2 max-w-2xl text-[0.95rem] text-muted">Every number here comes from one measured run.</p>
         <p className="lcd mt-2 text-[12px] text-faint">
-          {new Date(r.generatedAt).toISOString().slice(0, 16).replace("T", " ")} UTC · {r.runtime}
+          {new Date(r.generatedAt).toISOString().slice(0, 16).replace("T", " ")} UTC
         </p>
         <p className="mt-2 max-w-2xl text-[13px] text-warn">{r.inputs}</p>
+        <p className="mt-1 max-w-2xl text-[13px] text-warn">{r.realCaptures}</p>
       </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi label="Read speed" value={`${num(r.throughput[0].packetsPerSec)}/s`} sub={`${r.throughput[0].megabytesPerSec} MB/s, ${r.throughput[0].format}`} />
-        <Kpi label="Beacons found, 20% jitter" value={pct(r.beacon.rows[2].recallPct)} sub="10% of callbacks lost" />
-        <Kpi label="False alerts, clean office" value={r.benign.totalAlerts} sub={`${r.benign.runs.length} captures`} tone={r.benign.totalAlerts ? "bad" : undefined} />
-        <Kpi label="Hostile files, slowest refusal" value={`${r.hostile.slowestMs} ms`} sub={r.hostile.allRejected ? "all refused" : "some not refused"} />
+        <Kpi label="Read and detect" value={`${num(r.throughput[0].withDetectionPacketsPerSec)}/s`} sub="packets, Node, synthetic" />
+        <Kpi label="Beacons found, 20% jitter" value={pct(r.beacon.rows[2].recallPct)} sub="synthetic, 10% lost" />
+        <Kpi label="False alerts, generated office" value={r.benign.totalAlerts} sub={`synthetic, ${r.benign.runs.length} captures`} tone={r.benign.totalAlerts ? "bad" : undefined} />
+        <Kpi label="Planted logins in exports" value={r.masking.appearances} sub={`of ${r.masking.planted} planted, ${r.masking.exports} exports`} tone={r.masking.appearances ? "bad" : undefined} />
       </div>
 
       <Panel title="Reading speed">
         <Table label="Reading speed" head={["Format", "Packets", "MB", "Packets/s", "MB/s", "With detection, packets/s"]} rows={r.throughput.map((t) => [t.format, num(t.packets), t.megabytes, num(t.packetsPerSec), t.megabytesPerSec, num(t.withDetectionPacketsPerSec)])} />
-        <p className="px-4 py-3 text-[11.5px] text-faint">Best of three runs, one thread, on the machine above. A browser tab is slower.</p>
+        <p className="px-4 py-3 text-[11.5px] text-faint">Best of three runs in Node, one thread. A browser tab is slower. The packets/s columns are Node figures.</p>
       </Panel>
 
       <Panel title="Beacons found, by jitter">
@@ -80,7 +81,7 @@ export function Rigor() {
         <p className="px-4 py-3 text-[11.5px] text-faint">HTTPS and QUIC from CDNs, video, mDNS, ping, and push keep-alives to Apple, Google and Microsoft. Any alert here is a false alarm.</p>
       </Panel>
 
-      <Panel title="Attack captures">
+      <Panel title="Attack captures (built from the expected list, so this checks wiring, not detection rate)">
         <Table label="Attack captures" head={["Capture", "Expected", "Found"]} rows={r.attacks.map((a) => [a.capture, a.expected.length, `${a.found.length}${a.framesPresent ? " · frames cited" : " · frames missing"}`])} />
       </Panel>
 

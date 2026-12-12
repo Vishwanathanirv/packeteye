@@ -84,7 +84,7 @@ export class DnsCovert {
       this.flux.set(name, w);
       w.push(p.ts, { ip: a.data, ttl: a.ttl, ...(p.no !== undefined ? { no: p.no } : {}) }, 10 * 60_000);
       const ips = new Set(w.items.map((i) => i.v.ip));
-      const nets = new Set([...ips].map((ip) => ip.split(".").slice(0, 2).join(".")));
+      const nets = new Set([...ips].map((ip) => (ip.includes(":") ? ip.split(":").slice(0, 2).join(":") : ip.split(".").slice(0, 2).join("."))));
       const low = w.items.every((i) => i.v.ttl <= c.fluxTtl);
       if (ips.size >= c.fluxIps && nets.size >= c.fluxNets && low) {
         this.raise("fast_flux", "high", p.ts, name, p.dst, `${name} keeps changing address`, `${name} answered with ${ips.size} different addresses in ${nets.size} networks within ten minutes, each valid for ${c.fluxTtl} seconds or less. Botnets hide their servers behind a name like this.`, { addresses: ips.size, networks: nets.size, maxTtl: Math.max(...w.items.map((i) => i.v.ttl)) }, pickFrames(w.items.flatMap((i) => (i.v.no !== undefined ? [i.v.no] : []))), `flux|${name}`);

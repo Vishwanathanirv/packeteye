@@ -75,7 +75,7 @@ export function remediation(a: Alert): Remediation {
     else if (t.dstIp) nft = `nft add rule inet filter ${dir} ${family(t.dstIp)} daddr ${t.dstIp} drop`;
     if (t.srcIp && t.dstIp) ufw = `ufw deny from ${t.srcIp} to ${t.dstIp}${t.port ? ` port ${t.port} proto ${proto()}` : ""}`;
     else if (t.srcIp) ufw = `ufw deny from ${t.srcIp}`;
-    else if (t.dstIp) ufw = `ufw deny from ${t.dstIp}`;
+    else if (t.dstIp) ufw = `ufw deny out to ${t.dstIp}`;
   };
   const rule = (kw: string, opts: string, src = t.srcIp ?? "any", dst = t.dstIp ?? "any", port: string | number = t.port ?? "any") => `alert ${kw} ${src} any -> ${dst} ${port} (msg:"${msg}"; ${opts}sid:${id}; rev:1;)`;
 
@@ -109,7 +109,6 @@ export function remediation(a: Alert): Remediation {
       wireshark = d ? `dns.qry.name contains "${d}"${t.srcIp ? ` && ${addr(t.srcIp, "src")}` : ""}` : t.srcIp ? `dns && ${addr(t.srcIp, "src")}` : "dns";
       suricata = d ? `alert dns ${t.srcIp ?? "any"} any -> any any (msg:"${msg}"; dns.query; content:"${d}"; nocase; endswith; sid:${id}; rev:1;)` : `alert dns ${t.srcIp ?? "any"} any -> any any (msg:"${msg}"; dns.query; sid:${id}; rev:1;)`;
       if (d) sinkhole = `address=/${d}/0.0.0.0`;
-      if (t.srcIp) nft = `nft add rule inet filter forward ${family(t.srcIp)} saddr ${t.srcIp} udp dport 53 drop`;
       steps.push(`Find the process on ${a.src} that makes these lookups.`, d ? `Add ${d} to your DNS blocklist and check who else asked for it.` : "Make the resolver log queries so the names can be reviewed.");
       break;
     }
@@ -146,7 +145,7 @@ export function remediation(a: Alert): Remediation {
       break;
     }
     case "fragment_evasion": {
-      wireshark = t.srcIp ? `${addr(t.srcIp, "src")} && ip.flags.mf == 1 || ip.frag_offset > 0` : "ip.flags.mf == 1 || ip.frag_offset > 0";
+      wireshark = t.srcIp ? `${addr(t.srcIp, "src")} && (ip.flags.mf == 1 || ip.frag_offset > 0)` : "ip.flags.mf == 1 || ip.frag_offset > 0";
       suricata = rule("ip", "fragbits:M; ", t.srcIp ?? "any", t.dstIp ?? "any", "any");
       steps.push("Make the firewall reassemble fragments before it applies its rules.");
       break;
@@ -157,6 +156,6 @@ export function remediation(a: Alert): Remediation {
       break;
     }
   }
-  if (a.type !== "rule" && !nft) block("forward");
+  if (a.type !== "rule" && !nft && a.type !== "dns_tunnel" && a.type !== "dga" && a.type !== "fast_flux") block("forward");
   return { wireshark, suricata, nft, ufw, sinkhole, steps };
 }

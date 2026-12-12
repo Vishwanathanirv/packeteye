@@ -145,3 +145,16 @@ describe("beacon detection", () => {
     expect(peak.toMs).toBeGreaterThanOrEqual(54_000);
   });
 });
+
+describe("conversation order", () => {
+  it("keeps replies between the requests they answer", () => {
+    const r = new StreamReassembler();
+    const e = (s: string) => new TextEncoder().encode(s);
+    r.add(0, 100, e("USER a\r\n"), 1);
+    r.add(1, 500, e("331 pw\r\n"), 2);
+    r.add(0, 108, e("PASS x\r\n"), 3);
+    r.add(1, 508, e("230 ok\r\n"), 4);
+    const c = r.conversation().map((x) => [x.dir, new TextDecoder().decode(x.data)]);
+    expect(c).toEqual([[0, "USER a\r\n"], [1, "331 pw\r\n"], [0, "PASS x\r\n"], [1, "230 ok\r\n"]]);
+  });
+});

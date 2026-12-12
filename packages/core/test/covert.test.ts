@@ -93,3 +93,25 @@ describe("DNS parsing", () => {
     }
   });
 });
+
+describe("review fixes", () => {
+  it("scales in a straight line on a flood of pings, not as the square", () => {
+    const flood = (n: number) => {
+      const r = new Rng(4);
+      const pk = Array.from({ length: n }, (_, i) => base({ ts: 1_700_000_000_000, dst: "203.0.113.5", proto: "icmp", sport: 0, dport: 0, payloadLen: 64, payload: Uint8Array.from({ length: 64 }, () => r.int(0, 255)), icmp: { type: 8, code: 0, entropy: 8, standard: false }, no: i + 1 }));
+      const t = performance.now();
+      run(pk);
+      return performance.now() - t;
+    };
+    flood(2000); // warm up
+    const small = flood(8000);
+    const big = flood(32000);
+    // Four times the packets should take about four times as long. Squared growth would be sixteen.
+    expect(big / small).toBeLessThan(8);
+  });
+
+  it("groups IPv6 answers by network, so a few short-lived v6 addresses are not fast flux", () => {
+    const answer = (i: number): Packet => base({ ts: 1_700_000_000_000 + i * 5000, src: "192.168.1.1", dst: "192.168.1.50", sport: 53, dport: 41000, dnsQuery: "v6.example.com", dns: { response: true, rcode: 0, answers: [{ type: 28, ttl: 10, data: `2001:db8::${i + 1}` }], service: "dns" } });
+    expect(run(Array.from({ length: 14 }, (_, i) => answer(i))).some((a) => a.type === "fast_flux")).toBe(false);
+  });
+});

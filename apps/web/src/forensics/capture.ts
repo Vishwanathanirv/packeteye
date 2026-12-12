@@ -57,6 +57,7 @@ export class Capture {
   /** Stops whatever is running. The object cannot be used afterwards. */
   cancel() {
     this.worker.terminate();
+    this.onProgress = () => undefined;
     for (const p of this.pending.values()) p.fail(new Error("Cancelled."));
     this.pending.clear();
   }

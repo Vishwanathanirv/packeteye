@@ -42,7 +42,7 @@ export function HexDialog({ cap, no, onClose, onJump, frames }: { cap: Capture; 
       {v && (
         <div className="space-y-3">
           <p className="lcd text-[12px] text-muted">
-            {new Date(v.ts).toISOString().replace("T", " ").slice(0, 23)} · {v.proto.toUpperCase()} · {v.src}
+            {Number.isFinite(v.ts) && Math.abs(v.ts) <= 8.64e15 ? new Date(v.ts).toISOString().replace("T", " ").slice(0, 23) : "time not readable"} · {v.proto.toUpperCase()} · {v.src}
             {v.sport ? `:${v.sport}` : ""} → {v.dst}
             {v.dport ? `:${v.dport}` : ""} · {v.captured} of {v.length} bytes captured
           </p>

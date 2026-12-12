@@ -164,10 +164,15 @@ self.onmessage = async (e: MessageEvent<Req>) => {
         post({ id: r.id, result: { refused: true, reason: `This file is ${(r.file.size / 1048576).toFixed(0)} MB. The browser limit is ${LIMITS.hardBytes / 1048576} MB. Split it with: editcap -c 250000 in.pcap out.pcap` } });
         return;
       }
+      // Let go of the last capture before reading the next, so two never sit in memory together.
+      data = new Uint8Array(0);
+      packets = [];
       progress({ phase: "reading", packetsParsed: 0, flowsBuilt: 0 });
       const bytes = new Uint8Array(await r.file.arrayBuffer());
       post({ id: r.id, result: analyse(bytes, r.file.name, false, r.config) });
     } else if (r.op === "lab") {
+      data = new Uint8Array(0);
+      packets = [];
       const cap = labCapture(r.lab);
       post({ id: r.id, result: analyse(writeCapture(cap.packets, { format: "pcap", snap: LAB_SNAP }), `${cap.title} (simulated lab capture)`, true, r.config) });
     } else if (r.op === "frame") post({ id: r.id, result: view(r.no, r.mask) });

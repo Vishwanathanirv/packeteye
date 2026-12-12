@@ -78,9 +78,9 @@ export class StreamReassembler {
     return { data: out, gaps };
   }
 
-  /** Both directions as one conversation: runs of bytes, in the order the first byte of each run was seen. */
+  /** Both directions as one conversation, in the order the bytes were seen. A reply sits between the two requests it answers. */
   conversation(): StreamChunk[] {
-    const out: StreamChunk[] = [];
+    const pieces: { dir: 0 | 1; data: Uint8Array; ts: number; at: number }[] = [];
     for (const dir of [0, 1] as const) {
       const sorted = [...this.segs[dir]].sort((a, b) => a.rel - b.rel || b.data.length - a.data.length);
       let cursor = -1;
@@ -88,17 +88,40 @@ export class StreamReassembler {
         const end = s.rel + s.data.length;
         if (end <= cursor) continue;
         const skip = Math.max(0, cursor - s.rel);
-        const data = skip ? s.data.subarray(skip) : s.data;
-        const last = out[out.length - 1];
-        if (last && last.dir === dir && cursor === s.rel + skip && cursor >= 0 && last.at + last.data.length === s.rel + skip) {
-          const merged = new Uint8Array(last.data.length + data.length);
-          merged.set(last.data);
-          merged.set(data, last.data.length);
-          last.data = merged;
-        } else out.push({ dir, data, ts: s.ts, at: s.rel + skip });
+        pieces.push({ dir, data: skip ? s.data.subarray(skip) : s.data, ts: s.ts, at: s.rel + skip });
         cursor = end;
       }
     }
-    return out.sort((a, b) => a.ts - b.ts || a.dir - b.dir);
+    pieces.sort((a, b) => a.ts - b.ts || a.dir - b.dir || a.at - b.at);
+    // Neighbours from the same side that continue each other become one run; a turn from the other side ends it.
+    const out: StreamChunk[] = [];
+    let parts: Uint8Array[] = [];
+    let head: StreamChunk | null = null;
+    let next = -1;
+    const flush = () => {
+      if (!head) return;
+      const total = parts.reduce((n, p) => n + p.length, 0);
+      const data = new Uint8Array(total);
+      let o = 0;
+      for (const p of parts) {
+        data.set(p, o);
+        o += p.length;
+      }
+      head.data = data;
+      out.push(head);
+    };
+    for (const p of pieces) {
+      if (head && head.dir === p.dir && next === p.at) {
+        parts.push(p.data);
+        next = p.at + p.data.length;
+      } else {
+        flush();
+        head = { dir: p.dir, data: p.data, ts: p.ts, at: p.at };
+        parts = [p.data];
+        next = p.at + p.data.length;
+      }
+    }
+    flush();
+    return out;
   }
 }

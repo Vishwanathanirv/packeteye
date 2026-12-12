@@ -11,8 +11,8 @@ const alertsOf = (id: (typeof LAB_IDS)[number]) => {
 const all = [...alertsOf("c2-exfil"), ...alertsOf("lateral")];
 
 const SURICATA = /^alert (tcp|udp|dns|tls|icmp|ip|http) (\S+) (\S+) -> (\S+) (\S+) \((?:[^"]|"[^"]*")*sid:\d+; rev:\d+;\)$/;
-const NFT = /^nft add rule inet filter (input|forward|output) (ip|ip6) saddr \S+( (ip|ip6) daddr \S+)?( (tcp|udp) dport \d+)? drop$|^nft add rule inet filter (input|forward|output) (ip|ip6) daddr \S+ drop$|^nft add rule inet filter forward (ip|ip6) saddr \S+ (ip|ip6) daddr \S+ (icmp|icmpv6) type echo-request drop$|^nft add rule inet filter forward (ip|ip6) saddr \S+ udp dport 53 drop$/;
-const UFW = /^ufw deny from \S+( to \S+( port \d+ proto (tcp|udp))?)?$/;
+const NFT = /^nft add rule inet filter (input|forward|output) (ip|ip6) saddr \S+( (ip|ip6) daddr \S+)?( (tcp|udp) dport \d+)? drop$|^nft add rule inet filter (input|forward|output) (ip|ip6) daddr \S+ drop$|^nft add rule inet filter forward (ip|ip6) saddr \S+ (ip|ip6) daddr \S+ (icmp|icmpv6) type echo-request drop$/;
+const UFW = /^ufw deny (from \S+( to \S+( port \d+ proto (tcp|udp))?)?|out to \S+)$/;
 
 describe("plain-language and rule integrity", () => {
   it("every alert points at real frames", () => {
@@ -61,6 +61,15 @@ describe("plain-language and rule integrity", () => {
     const evil: Alert = { id: "x", type: "dns_tunnel", severity: "high", title: 'x"; drop(); #', description: "", src: "10.0.0.5; rm -rf /", dst: 'evil.com"; reject; ', firstSeen: 0, lastSeen: 0, count: 1, mitre: { id: "T", name: "n", tactic: "t" }, evidence: {}, frames: [1] };
     const r = remediation(evil);
     for (const s of [r.wireshark, r.suricata, r.nft, r.ufw, r.sinkhole]) expect(s).not.toMatch(/rm -rf|reject;|drop\(\)/);
+  });
+
+  it("keeps the fragment filter's OR inside its parentheses", () => {
+    const f = { ...all[0], type: "fragment_evasion", src: "10.0.0.5", dst: "10.0.0.9" } as Alert;
+    expect(remediation(f).wireshark).toBe("ip.src == 10.0.0.5 && (ip.flags.mf == 1 || ip.frag_offset > 0)");
+  });
+
+  it("never writes a rule that cuts all DNS for a host", () => {
+    for (const a of all.filter((x) => x.type === "dns_tunnel")) expect(remediation(a).nft).not.toMatch(/dport 53/);
   });
 
   it("tells it in three parts", () => {
@@ -127,5 +136,23 @@ describe(".packeteye.yaml", () => {
     s.flows.flush();
     expect(out.some((a) => a.type === "cleartext_creds")).toBe(false);
     expect(out.length).toBeLessThan(base);
+  });
+});
+
+describe("review fixes: masking and exports", () => {
+  it("hides other authorization schemes, key headers and lower-case PASS", () => {
+    const t = new TextDecoder().decode(maskPayload(new TextEncoder().encode("Authorization: NTLM TlRMTVNTUAAB\r\nProxy-Authorization: Negotiate YIIabc\r\nX-Api-Key: sk-live-abcdef\r\n\r\npass hunter2\r\n")));
+    for (const s of ["TlRMTVNTUAAB", "YIIabc", "sk-live-abcdef", "hunter2"]) expect(t).not.toContain(s);
+  });
+  it("cuts a long username, which can hold a token", () => {
+    const a = all.find((x) => x.type === "cleartext_creds")!;
+    expect(String(a.evidence.user).length).toBeLessThanOrEqual(20);
+  });
+  it("writes SARIF with a line number even when an alert has no frames", () => {
+    const s = alertsToSarif([{ ...all[0], frames: [] }]);
+    expect(s.runs[0].results[0].locations[0].physicalLocation.region.startLine).toBe(1);
+  });
+  it("shows a time from a damaged capture as an empty cell, not an error", () => {
+    expect(() => alertsToCsv([{ ...all[0], firstSeen: 1.8e16 }])).not.toThrow();
   });
 });
