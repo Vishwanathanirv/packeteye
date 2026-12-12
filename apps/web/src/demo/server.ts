@@ -93,7 +93,10 @@ export class DemoSensor {
     setInterval(() => {
       if (!this.state.running) return;
       const now = Date.now();
-      this.queue.push(...this.sim.benign(last, now - last));
+      // A background tab can wake after minutes. Catch up on at most ten seconds, and add packets one by one:
+      // spreading a huge batch into push() overflows the stack, and the error then repeats every tick.
+      const gap = Math.min(now - last, 10_000);
+      for (const p of this.sim.benign(now - gap, gap)) this.queue.push(p);
       last = now;
       if (this.state.autopilot && now >= this.nextAuto) {
         this.launch(ATTACKS[Math.floor(Math.random() * ATTACKS.length)]);
