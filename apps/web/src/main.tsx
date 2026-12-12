@@ -20,6 +20,7 @@ const Alerts = lazy(() => import("./pages/Alerts").then((m) => ({ default: m.Ale
 const Analyze = lazy(() => import("./pages/Analyze").then((m) => ({ default: m.Analyze })));
 const Detection = lazy(() => import("./pages/Detection").then((m) => ({ default: m.Detection })));
 const Lab = lazy(() => import("./pages/Lab").then((m) => ({ default: m.Lab })));
+const Rigor = lazy(() => import("./pages/Rigor").then((m) => ({ default: m.Rigor })));
 const Report = lazy(() => import("./pages/Report").then((m) => ({ default: m.Report })));
 const Rules = lazy(() => import("./pages/Rules").then((m) => ({ default: m.Rules })));
 const Tls = lazy(() => import("./pages/Tls").then((m) => ({ default: m.Tls })));
@@ -42,6 +43,7 @@ const TOOLS: { to: string; t: string; short: string; icon: string }[] = [
   { to: "/rules", t: "Rules", short: "Rules", icon: "M5 4h14v16H5zM8 8h8M8 12h8M8 16h5" },
   { to: "/analyze", t: "Analyse a pcap", short: "Pcap", icon: "M12 3v12M7 10l5 5 5-5M4 19h16" },
   { to: "/detection", t: "Coverage", short: "Coverage", icon: "M4 20V10M10 20V4M16 20v-8M22 20H2" },
+  { to: "/rigor", t: "Rigor", short: "Rigor", icon: "M4 19h16M7 19V9M12 19V5M17 19v-7" },
 ];
 
 function Icon({ d, className = "h-[18px] w-[18px]" }: { d: string; className?: string }) {
@@ -249,6 +251,8 @@ function Shell() {
         palette
       )
         return;
+      // The capture workbench owns ? (its key list), R (copy rule) and Escape (close a window).
+      if (loc.pathname === "/analyze" && (e.key === "?" || e.key === "r" || e.key === "R" || e.key === "Escape")) return;
       if (e.key === "/" || e.key === "?") {
         e.preventDefault();
         setPalette(true);
@@ -275,7 +279,7 @@ function Shell() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [home, navigate, replay, rewind, plain, setPlain, palette, sound]);
+  }, [home, loc.pathname, navigate, replay, rewind, plain, setPlain, palette, sound]);
 
   // Following a launched attack: select the first alert it raises.
   const following = useRef(0);
@@ -504,6 +508,7 @@ function Shell() {
                   <Route path="/tls" element={<Tls />} />
                   <Route path="/rules" element={<Rules />} />
                   <Route path="/detection" element={<Detection />} />
+                  <Route path="/rigor" element={<Rigor />} />
                   <Route
                     path="*"
                     element={

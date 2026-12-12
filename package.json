@@ -17,6 +17,7 @@
     "build": "npm run build -w apps/web && npm run build -w apps/api",
     "start": "node --disable-warning=ExperimentalWarning apps/api/dist/server.js",
     "evaluate": "tsx scripts/evaluate.ts",
+    "rigor": "tsx scripts/rigor.ts",
     "benchmark": "tsx benchmarks/nsl-kdd.ts",
     "sample-pcap": "tsx scripts/sample-pcap.ts",
     "test": "vitest run",

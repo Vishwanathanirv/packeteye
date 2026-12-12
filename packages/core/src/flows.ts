@@ -59,6 +59,18 @@ export class FlowTable {
       this.flows.set(this.key(p), f);
       forward = true;
     }
+    const gap = p.ts - f.last;
+    if (f.packets > 0 && gap >= 0) {
+      f.gapN = (f.gapN ?? 0) + 1;
+      f.gapSum = (f.gapSum ?? 0) + gap;
+      f.gapSum2 = (f.gapSum2 ?? 0) + gap * gap;
+    }
+    f.szSum2 = (f.szSum2 ?? 0) + p.len * p.len;
+    if (p.no !== undefined) {
+      if (!f.nos) f.nos = [];
+      if (f.nos.length < 4) f.nos.push(p.no);
+      f.lastNo = p.no;
+    }
     f.last = Math.max(f.last, p.ts);
     f.packets++;
     f.bytes += p.len;
@@ -110,7 +122,25 @@ export class FlowTable {
 }
 
 /** Numeric features of a finished flow for the anomaly model. */
-export const FLOW_FEATURES = ["log_bytes", "log_packets", "log_duration_ms", "bytes_per_packet", "fwd_ratio", "syn_ratio", "rst_ratio", "is_established", "dport_class", "is_udp"] as const;
+export const FLOW_FEATURES = ["log_bytes", "log_packets", "log_duration_ms", "bytes_per_packet", "fwd_ratio", "syn_ratio", "rst_ratio", "is_established", "dport_class", "is_udp", "packet_size_spread", "timing_unevenness", "up_down_balance", "packet_rate"] as const;
+
+/** Plain names for the features, for the explanation bars. */
+export const FEATURE_LABELS: Record<(typeof FLOW_FEATURES)[number], string> = {
+  log_bytes: "total bytes",
+  log_packets: "packet count",
+  log_duration_ms: "how long it lasted",
+  bytes_per_packet: "average packet size",
+  fwd_ratio: "share sent by the caller",
+  syn_ratio: "share of connection-start packets",
+  rst_ratio: "share of resets",
+  is_established: "completed handshake",
+  dport_class: "how unusual the port is",
+  is_udp: "UDP instead of TCP",
+  packet_size_spread: "spread of packet sizes",
+  timing_unevenness: "unevenness of packet timing",
+  up_down_balance: "upload versus download",
+  packet_rate: "packets per second",
+};
 
 export function flowVector(f: Flow): number[] {
   const dur = Math.max(0, f.last - f.start);
@@ -126,5 +156,9 @@ export function flowVector(f: Flow): number[] {
     f.established ? 1 : 0,
     well.includes(f.dport) ? 0 : f.dport < 1024 ? 1 : f.dport < 49152 ? 2 : 3,
     f.proto === "udp" ? 1 : 0,
+    Math.log1p(Math.sqrt(Math.max(0, (f.szSum2 ?? 0) / Math.max(1, f.packets) - (f.bytes / Math.max(1, f.packets)) ** 2))),
+    f.gapN ? Math.sqrt(Math.max(0, f.gapSum2! / f.gapN - (f.gapSum! / f.gapN) ** 2)) / Math.max(1, f.gapSum! / f.gapN) : 0,
+    Math.log1p(f.fwdBytes) - Math.log1p(f.bwdBytes),
+    Math.log1p((f.packets * 1000) / Math.max(1, dur)),
   ];
 }

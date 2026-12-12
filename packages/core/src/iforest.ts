@@ -5,7 +5,15 @@ import { Rng } from "./rng";
  * so it can flag new attack patterns the supervised model has never seen.
  */
 export type IsoNode = { f: number; t: number; l: number; r: number; size: number };
-export type IForestModel = { kind: "iforest"; trees: IsoNode[][]; sampleSize: number };
+export type IForestModel = {
+  kind: "iforest";
+  trees: IsoNode[][];
+  sampleSize: number;
+  /** The typical value of each feature on the training flows (medians), the reference for explanations. */
+  ref?: number[];
+  /** Maps a raw score to the share of flows with that score that were attacks, on labelled test flows. */
+  calib?: { x: number[]; y: number[] };
+};
 
 const H = (i: number) => Math.log(i) + 0.5772156649;
 const c = (n: number) => (n <= 1 ? 0 : 2 * H(n - 1) - (2 * (n - 1)) / n);
@@ -44,7 +52,11 @@ export function trainIForest(X: number[][], opts: { trees?: number; sampleSize?:
     grow(sample, 0);
     forest.push(nodes);
   }
-  return { kind: "iforest", trees: forest, sampleSize: Math.min(sampleSize, X.length) };
+  const ref = Array.from({ length: F }, (_, f) => {
+    const s = X.map((r) => r[f]).sort((a, b) => a - b);
+    return s[s.length >> 1];
+  });
+  return { kind: "iforest", trees: forest, sampleSize: Math.min(sampleSize, X.length), ref };
 }
 
 /** Anomaly score in (0, 1); around 0.5 is normal, values near 1 are strong outliers. */

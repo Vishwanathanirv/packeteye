@@ -1,7 +1,14 @@
 import { flowVector } from "./flows";
 import { anomalyScore, type IForestModel } from "./iforest";
+import { attribute, calibrated } from "./detectors/ml-anomaly";
 import { isSynOnly } from "./pcap";
 import { RuleLimiter, type CompiledRule } from "./rules";
+import { analyzeBeacon } from "./detectors/beacons";
+import { DnsCovert } from "./detectors/dns-covert";
+import { IcmpHttp } from "./detectors/icmp-http";
+import { LateralRecon } from "./detectors/lateral-recon";
+import { pickFrames } from "./detectors/shared";
+import { BENIGN_NAMES, matchesName, type Suppress } from "./config-file";
 import { describeJa4 } from "./tls";
 import { MITRE, TCP, type Alert, type AlertType, type Flow, type Packet, type Severity } from "./types";
 
@@ -17,6 +24,8 @@ export type DetectorConfig = {
   /** A TLS fingerprint is "common" once this many internal hosts use it; until then it is rare. */
   tls: { commonHosts: number; learnMs: number; allow: string[]; deny: string[] };
   dedupMs: number;
+  /** Names and alert types the analyst chose to leave out (from .packeteye.yaml). */
+  suppress?: Suppress;
 };
 
 export const DEFAULT_CONFIG: DetectorConfig = {
@@ -25,7 +34,7 @@ export const DEFAULT_CONFIG: DetectorConfig = {
   synFlood: { windowMs: 2_000, synPerSec: 200, halfOpenRatio: 0.85 },
   bruteForce: { windowMs: 60_000, attempts: 12, ports: [21, 22, 23, 3306, 3389, 5432, 5900] },
   dnsTunnel: { windowMs: 60_000, minQueries: 15, entropy: 3.6, labelLength: 24 },
-  beacon: { minConnections: 8, maxJitter: 0.12, minIntervalMs: 2_000 },
+  beacon: { minConnections: 8, maxJitter: 0.3, minIntervalMs: 2_000 },
   anomaly: { threshold: 0.7, minBytes: 2_000 },
   tls: { commonHosts: 3, learnMs: 10 * 60_000, allow: [], deny: [] },
   dedupMs: 60_000,
@@ -64,6 +73,7 @@ class Window<T> {
 }
 
 type Emit = (a: Omit<Alert, "id" | "count" | "firstSeen" | "lastSeen"> & { ts: number; key?: string }) => void;
+type Conn = { t: number; bytes: number; no?: number };
 
 const isPrivate = (ip: string) => ip.startsWith("10.") || ip.startsWith("192.168.") || /^172\.(1[6-9]|2\d|3[01])\./.test(ip);
 
@@ -75,7 +85,17 @@ export class DetectionEngine {
   private syns = new Map<string, Window<{ src: string; done: boolean }>>();
   private auth = new Map<string, Window<number>>();
   private dns = new Map<string, Window<string>>();
-  private conns = new Map<string, number[]>();
+  private conns = new Map<string, Conn[]>();
+  /** Frame numbers the packet or flow being looked at belongs to. Alerts raised meanwhile point at them. */
+  private here: number[] = [];
+  private chart: Alert["series"];
+  /** Which name an address was last seen under, from DNS answers and TLS server names. */
+  private names = new Map<string, string>();
+  /** Alerts left out because they match the built-in list of push and update services or the analyst's list. */
+  readonly suppressed = { beaconing: 0, byType: 0 };
+  private dnsCovert: DnsCovert;
+  private lateral: LateralRecon;
+  private icmpHttp: IcmpHttp;
   private lastSweep = 0;
   /** Which internal hosts present each TLS fingerprint. */
   readonly tlsClients = new Map<string, { hosts: Set<string>; snis: Set<string>; first: number; last: number; connections: number }>();
@@ -87,6 +107,11 @@ export class DetectionEngine {
 
   constructor(public config: DetectorConfig = DEFAULT_CONFIG, public model: BaselineModel | null = null, private onAlert: (a: Alert, isNew: boolean) => void = () => {}) {
     for (const f of model?.tlsClients ?? []) this.known.add(f);
+    const viaRaise = (type: AlertType, severity: Severity, ts: number, src: string, dst: string, title: string, description: string, evidence: Alert["evidence"], frames?: number[], key?: string) =>
+      this.emit({ type, severity, ts, src, dst, title, description, mitre: MITRE[type], evidence, frames, key });
+    this.dnsCovert = new DnsCovert(viaRaise);
+    this.lateral = new LateralRecon(viaRaise);
+    this.icmpHttp = new IcmpHttp(viaRaise);
   }
 
   setRules(rules: CompiledRule[]) {
@@ -98,15 +123,24 @@ export class DetectionEngine {
   private emit: Emit = (a) => {
     const key = a.key ?? `${a.type}|${a.src}|${a.dst}`;
     const prev = this.alerts.get(key);
+    const frames = a.frames?.length ? a.frames : this.here;
+    const chart = this.chart;
+    this.chart = undefined;
+    if (this.config.suppress?.types.includes(a.type)) {
+      this.suppressed.byType++;
+      return;
+    }
     if (prev && a.ts - prev.lastSeen < this.config.dedupMs) {
       prev.count++;
       prev.lastSeen = a.ts;
+      if (frames.length) prev.frames = pickFrames([...(prev.frames ?? []), ...frames]);
+      if (chart) prev.series = chart;
       prev.evidence = { ...prev.evidence, ...a.evidence };
       if (rank(a.severity) > rank(prev.severity)) prev.severity = a.severity;
       this.onAlert(prev, false);
       return;
     }
-    const alert: Alert = { id: `a${(this.seq++).toString(36)}`, type: a.type, severity: a.severity, title: a.title, description: a.description, src: a.src, dst: a.dst, mitre: a.mitre, evidence: a.evidence, count: 1, firstSeen: a.ts, lastSeen: a.ts };
+    const alert: Alert = { id: `a${(this.seq++).toString(36)}`, type: a.type, severity: a.severity, title: a.title, description: a.description, src: a.src, dst: a.dst, mitre: a.mitre, evidence: a.evidence, count: 1, firstSeen: a.ts, lastSeen: a.ts, ...(frames.length ? { frames: pickFrames(frames) } : {}), ...(chart ? { series: chart } : {}) };
     this.alerts.set(key, alert);
     this.onAlert(alert, true);
   };
@@ -125,6 +159,13 @@ export class DetectionEngine {
   packet(p: Packet): void {
     const c = this.config;
     if (this.started < 0) this.started = p.ts;
+    this.here = p.no !== undefined ? [p.no] : [];
+    if (p.dns?.response) for (const ans of p.dns.answers) if ((ans.type === 1 || ans.type === 28) && p.dnsQuery && this.names.size < 50_000) this.names.set(ans.data, p.dnsQuery);
+    if (p.tls?.sni && this.names.size < 50_000) this.names.set(p.dst, p.tls.sni);
+    this.dnsCovert.packet(p);
+    this.lateral.packet(p);
+    this.icmpHttp.packet(p);
+    if (p.proto === "arp") return;
     if (p.tls) this.tlsClient(p);
     for (const r of this.rules) {
       const matched = r.match(p);
@@ -229,6 +270,7 @@ export class DetectionEngine {
   /** Flow-level detectors, run when a flow finishes. */
   flow(f: Flow): void {
     const c = this.config;
+    this.here = [...(f.nos ?? []), ...(f.lastNo !== undefined ? [f.lastNo] : [])];
     if (f.proto === "tcp" && c.bruteForce.ports.includes(f.dport) && f.syn > 0) {
       const w = this.win(this.auth, `${f.src}>${f.dst}:${f.dport}`);
       w.push(f.start, f.last - f.start, c.bruteForce.windowMs);
@@ -243,24 +285,31 @@ export class DetectionEngine {
     if (f.proto === "tcp" && f.syn > 0 && !isPrivate(f.dst)) {
       const k = `${f.src}>${f.dst}:${f.dport}`;
       const starts = this.conns.get(k) ?? [];
-      starts.push(f.start);
-      if (starts.length > 30) starts.shift();
+      starts.push({ t: f.start, bytes: f.bytes, ...(f.nos?.length ? { no: f.nos[0] } : {}) });
+      if (starts.length > 60) starts.shift();
       this.conns.set(k, starts);
       if (starts.length >= c.beacon.minConnections) {
-        const gaps = starts.slice(1).map((s, i) => s - starts[i]);
-        const mean = gaps.reduce((a, b) => a + b, 0) / gaps.length;
-        const sd = Math.sqrt(gaps.reduce((a, b) => a + (b - mean) ** 2, 0) / gaps.length);
-        const cv = sd / Math.max(1, mean);
-        if (mean >= c.beacon.minIntervalMs && cv <= c.beacon.maxJitter) {
-          this.raise("beaconing", "high", f.last, f.src, `${f.dst}:${f.dport}`, `Beaconing from ${f.src}`, `${starts.length} connections to ${f.dst}:${f.dport} every ${(mean / 1000).toFixed(1)}s with only ${Math.round(cv * 100)}% jitter. Malware often "phones home" like this.`, { connections: starts.length, intervalSec: +(mean / 1000).toFixed(1), jitterPct: Math.round(cv * 100) });
+        const b = analyzeBeacon(starts.map((s) => s.t), starts.map((s) => s.bytes), { minEvents: c.beacon.minConnections, minPeriodMs: c.beacon.minIntervalMs, maxJitter: c.beacon.maxJitter });
+        const mean = b.periodMs;
+        const cv = b.jitter;
+        const known = this.names.get(f.dst);
+        if (b.periodic && (matchesName(known, BENIGN_NAMES) || matchesName(known, c.suppress?.domains ?? []))) {
+          this.suppressed.beaconing++;
+        } else if (b.periodic) {
+          this.chart = { kind: "intervals", bins: b.profile, periodMs: b.periodMs };
+          this.raise("beaconing", "high", f.last, f.src, `${f.dst}:${f.dport}`, `Beaconing from ${f.src}`, `${starts.length} connections to ${f.dst}:${f.dport} about every ${(mean / 1000).toFixed(1)}s, with ${Math.round(cv * 100)}% jitter${b.missed ? ` and ${b.missed} missed` : ""}. Malware often "phones home" like this.`, { connections: starts.length, intervalSec: +(mean / 1000).toFixed(1), jitterPct: Math.round(cv * 100), missedCallbacks: b.missed, gapsThatFitPct: Math.round(b.fit * 100) });
         }
       }
     }
 
     if (this.model && f.bytes >= c.anomaly.minBytes) {
-      const score = anomalyScore(this.model, flowVector(f));
+      const vec = flowVector(f);
+      const score = anomalyScore(this.model, vec);
       if (score >= c.anomaly.threshold) {
-        this.raise("anomaly", score > 0.78 ? "medium" : "low", f.last, f.src, `${f.dst}:${f.dport}`, `Unusual ${f.proto.toUpperCase()} flow from ${f.src}`, `This flow looks unlike normal traffic on the network (isolation-forest score ${score.toFixed(2)}): ${f.packets} packets, ${(f.bytes / 1024).toFixed(1)} KB, ${Math.round((f.last - f.start) / 1000)}s.`, { score: +score.toFixed(3), bytes: f.bytes, packets: f.packets, upstreamPct: Math.round((f.fwdBytes / Math.max(1, f.bytes)) * 100) });
+        const why = attribute(this.model, vec).contributions.slice(0, 3);
+        const conf = calibrated(this.model, score);
+        if (why.length) this.chart = { kind: "drivers", items: why.map((w) => ({ label: w.label, share: w.share })) };
+        this.raise("anomaly", score > 0.78 ? "medium" : "low", f.last, f.src, `${f.dst}:${f.dport}`, `Unusual ${f.proto.toUpperCase()} flow from ${f.src}`, `This flow looks unlike normal traffic on the network (isolation-forest score ${score.toFixed(2)}): ${f.packets} packets, ${(f.bytes / 1024).toFixed(1)} KB, ${Math.round((f.last - f.start) / 1000)}s.`, { score: +score.toFixed(3), ...(conf !== undefined ? { attackLikelihoodPct: Math.round(conf * 100) } : {}), ...(why.length ? { drivers: why.map((w) => `${w.label} ${Math.round(w.share * 100)}%`).join(", ") } : {}), bytes: f.bytes, packets: f.packets, upstreamPct: Math.round((f.fwdBytes / Math.max(1, f.bytes)) * 100) });
       }
     }
   }
@@ -277,7 +326,10 @@ export class DetectionEngine {
     prune(this.syns, this.config.synFlood.windowMs);
     prune(this.auth, this.config.bruteForce.windowMs);
     prune(this.dns, this.config.dnsTunnel.windowMs);
-    for (const [k, s] of this.conns) if (now - s[s.length - 1] > 10 * 60_000) this.conns.delete(k);
+    for (const [k, s] of this.conns) if (now - s[s.length - 1].t > 10 * 60_000) this.conns.delete(k);
+    this.dnsCovert.sweep(now);
+    this.lateral.sweep(now);
+    this.icmpHttp.sweep(now);
     for (const [k, a] of this.alerts) if (now - a.lastSeen > 6 * 60 * 60_000) this.alerts.delete(k);
     this.limiter.prune(now);
   }

@@ -8,11 +8,13 @@ const pk = (o: Partial<Packet> = {}): Packet => ({ ts: 1_700_000_000_000, src: "
 const frameOf = (p: Packet) => writePcap([p]).slice(40);
 
 describe("decoder hardening", () => {
-  it("skips later IP fragments instead of reading payload bytes as ports", () => {
+  it("keeps later IP fragments as bare packets and never reads payload bytes as ports", () => {
     const f = frameOf(pk({ flags: TCP.ACK, payloadLen: 200 }));
     f[14 + 6] = 0x00;
     f[14 + 7] = 0xb9; // fragment offset 185 * 8 bytes
-    expect(decodeFrame(f, 1, 0, f.length)).toBeNull();
+    const later = decodeFrame(f, 1, 0, f.length)!;
+    expect(later.frag).toBe(true);
+    expect([later.sport, later.dport, later.flags]).toEqual([0, 0, 0]);
     const first = frameOf(pk({}));
     first[14 + 6] = 0x20; // more-fragments flag, offset 0: still has the TCP header
     expect(decodeFrame(first, 1, 0, first.length)?.dport).toBe(443);

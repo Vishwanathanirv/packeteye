@@ -2,9 +2,10 @@ import { DEFAULT_CONFIG, DetectionEngine, type BaselineModel, type DetectorConfi
 import { DEFAULT_RULES } from "./default-rules";
 import { compileRules } from "./rules";
 import { FlowTable, flowVector } from "./flows";
-import { trainIForest } from "./iforest";
+import { anomalyScore, trainIForest } from "./iforest";
 import { describeJa4 } from "./tls";
-import { NetworkSimulator } from "./simulator";
+import { ATTACKS, NetworkSimulator } from "./simulator";
+import { fitCalibration } from "./detectors/ml-anomaly";
 import type { Alert, Flow, Packet } from "./types";
 
 export type TrafficStats = {
@@ -29,12 +30,13 @@ export class Sensor {
   readonly flows: FlowTable;
   readonly engine: DetectionEngine;
   private totals = { packets: 0, bytes: 0, flows: 0 };
-  private protocols: Record<string, number> = { tcp: 0, udp: 0, icmp: 0 };
+  private protocols: Record<string, number> = { tcp: 0, udp: 0, icmp: 0, arp: 0 };
   private talkers = new Map<string, { bytes: number; packets: number }>();
   private ports = new Map<number, number>();
   private series = new Map<number, { packets: number; bytes: number; alerts: number }>();
   private pairs = new Map<string, { bytes: number; packets: number; ports: Map<number, number>; decayedAt: number }>();
   processingNs = 0;
+  private frameNo = 0;
 
   constructor(opts: { config?: DetectorConfig; model?: BaselineModel | null; rules?: string | null; onAlert?: (a: Alert, isNew: boolean) => void; onFlow?: (f: Flow) => void } = {}) {
     this.engine = new DetectionEngine(opts.config ?? DEFAULT_CONFIG, opts.model ?? null, (a, isNew) => {
@@ -63,6 +65,7 @@ export class Sensor {
   ingest(p: Packet): void {
     const t0 = performance.now();
     this.totals.packets++;
+    if (p.no === undefined) p.no = ++this.frameNo;
     this.totals.bytes += p.len;
     this.protocols[p.proto]++;
     const tk = this.talkers.get(p.src) ?? { bytes: 0, packets: 0 };
@@ -165,7 +168,32 @@ export function trainBaseline(opts: { seed?: number; minutes?: number; flows?: F
     }
     table.flush();
   }
-  return { ...trainIForest(flows.map(flowVector), { trees: 120, sampleSize: 256, seed: opts.seed ?? 99 }), ...(tls.size ? { tlsClients: [...tls] } : {}) };
+  const forest = trainIForest(flows.map(flowVector), { trees: 250, sampleSize: 512, seed: opts.seed ?? 99 });
+  return { ...forest, ...(opts.flows ? {} : { calib: calibrateOnSimulation(forest, opts.seed ?? 99) }), ...(tls.size ? { tlsClients: [...tls] } : {}) };
+}
+
+/**
+ * Gives raw scores a meaning by scoring labelled flows the forest has not seen: benign office
+ * traffic (label 0) and every simulated attack (label 1). The labels are synthetic, and the page that
+ * shows the result says so.
+ */
+function calibrateOnSimulation(forest: ReturnType<typeof trainIForest>, seed: number) {
+  const sim = new NetworkSimulator(seed + 1000);
+  const start = Date.UTC(2026, 0, 2, 9);
+  const scores: number[] = [];
+  const attack: boolean[] = [];
+  const collect = (packets: Packet[], isAttack: boolean) => {
+    const table = new FlowTable((f) => {
+      if (f.bytes < 2_000) return;
+      scores.push(anomalyScore(forest, flowVector(f)));
+      attack.push(isAttack);
+    });
+    for (const p of packets.sort((a, b) => a.ts - b.ts)) table.add(p);
+    table.flush();
+  };
+  collect(sim.benign(start, 8 * 60_000), false);
+  ATTACKS.forEach((k, i) => collect(sim.attack(k, start + i * 60_000).packets, true));
+  return fitCalibration(scores, attack);
 }
 
 /** Fingerprint inventory: every TLS client seen, which hosts use it and what it is. */

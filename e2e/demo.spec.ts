@@ -12,6 +12,7 @@ test("every tool opens without errors", async ({ page }) => {
     ["/rules", "Detection rules"],
     ["/analyze", "Analyse a capture"],
     ["/detection", "Detection coverage"],
+    ["/rigor", "Rigor"],
   ]) {
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
@@ -44,12 +45,102 @@ test("clicking a host on the map shows who it talks to", async ({ page }) => {
   await expect(inspector).toContainText("10.0.0.20");
 });
 
-test("the sample capture is analysed in the browser", async ({ page }) => {
-  await page.goto("/analyze");
-  await page.getByRole("button", { name: "Analyse the sample capture" }).click();
-  await expect(page.getByRole("heading", { name: "Findings" })).toBeVisible({ timeout: 60_000 });
-  const sheet = page.getByRole("region", { name: "Analyse a pcap" });
-  for (const finding of [/Port scan/, /SYN flood/, /DNS tunnelling/, /Rare TLS client/, /Beaconing/]) await expect(sheet.getByText(finding).first()).toBeVisible();
+test.describe("capture workbench", () => {
+  test("a lab capture is read in the browser and every alert points at frames", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.goto("/analyze");
+    await page.getByRole("button", { name: "Beacon and DNS exfiltration" }).click();
+    await expect(page.getByRole("heading", { name: /^Alerts \(/ })).toBeVisible({ timeout: 90_000 });
+    await expect(page.getByText("Simulated lab capture", { exact: true })).toBeVisible();
+    const list = page.getByRole("list", { name: "Alerts" });
+    await expect(list).toContainText("Beaconing");
+    await expect(list).toContainText("DNS tunnelling");
+    // The card has the three parts and the commands.
+    await list.getByRole("button", { name: /Beaconing/ }).first().click();
+    await expect(page.getByRole("heading", { name: "What happened" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Packet receipts" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "What to do next" })).toBeVisible();
+    await expect(page.getByText("203.0.113.50").first()).toBeVisible();
+    await expect(page.getByRole("img", { name: /Gaps between callbacks/ })).toBeVisible();
+    // A frame pill opens the bytes.
+    await page.getByRole("button", { name: /^Show frame \d+$/ }).first().click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("bytes captured");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    expect(errors).toEqual([]);
+  });
+
+  test("keys move through alerts, open streams and never fire while typing", async ({ page }) => {
+    await page.goto("/analyze");
+    await page.getByRole("button", { name: "Recon, ARP spoof and logins in the clear" }).click();
+    const list = page.getByRole("list", { name: "Alerts" });
+    await expect(list).toBeVisible({ timeout: 90_000 });
+    const items = list.getByRole("button");
+    await expect(items.first()).toHaveAttribute("aria-current", "true");
+    await page.keyboard.press("j");
+    await expect(items.nth(1)).toHaveAttribute("aria-current", "true");
+    await page.keyboard.press("k");
+    await expect(items.first()).toHaveAttribute("aria-current", "true");
+    await page.keyboard.press("?");
+    await expect(page.getByRole("dialog", { name: "Keys" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    // The cleartext login is found, and its password is hidden in the stream view.
+    await list.getByRole("button", { name: /Password sent in the clear/ }).first().click();
+    await page.keyboard.press("f");
+    const stream = page.getByRole("dialog", { name: "Follow stream" });
+    await expect(stream.getByRole("log")).toBeVisible();
+    await expect(stream).not.toContainText(/Spring2026|Winter-2026/);
+    await stream.getByLabel(/Show logins and cookies/).check();
+    await expect(stream).toContainText(/Basic|PASS/);
+    await page.keyboard.press("Escape");
+    // Typing in the ignore list must not move the selection.
+    const chosen = list.locator('[aria-current="true"]');
+    const before = await chosen.innerText();
+    await page.getByText("Ignore list (.packeteye.yaml)").click();
+    await page.getByLabel("Contents of .packeteye.yaml").focus();
+    await page.keyboard.type("jjkkfp");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(await chosen.innerText()).toBe(before);
+  });
+
+  test("a clean capture raises nothing, and the ignore list is checked", async ({ page }) => {
+    await page.goto("/analyze");
+    await page.getByRole("button", { name: "Clean office and cloud traffic" }).click();
+    await expect(page.getByText("Nothing suspicious found in this capture.")).toBeVisible({ timeout: 90_000 });
+  });
+
+  test("a hostile file is refused quickly with a reason", async ({ page }) => {
+    await page.goto("/analyze");
+    // A pcapng whose first block says it is 0 bytes long.
+    const bomb = Buffer.from([0x0a, 0x0d, 0x0d, 0x0a, 0, 0, 0, 0, 0x4d, 0x3c, 0x2b, 0x1a, 0, 1, 0, 0]);
+    await page.locator('input[type="file"]').setInputFiles({ name: "bomb.pcapng", mimeType: "application/octet-stream", buffer: bomb });
+    await expect(page.getByRole("alert")).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByRole("alert")).toContainText(/header|block|capture|cut short|file/i);
+  });
+
+  test("cancel stops a read and the page is ready for the next file", async ({ page }) => {
+    await page.goto("/analyze");
+    await page.getByRole("button", { name: "Beacon and DNS exfiltration" }).click();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByText("Drop a .pcap or .pcapng here, or click to choose")).toBeVisible();
+    await page.getByRole("button", { name: "Clean office and cloud traffic" }).click();
+    await expect(page.getByText("Nothing suspicious found in this capture.")).toBeVisible({ timeout: 90_000 });
+  });
+
+  test("exports hide credentials and fit a phone screen", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.goto("/analyze");
+    await page.getByRole("button", { name: "Recon, ARP spoof and logins in the clear" }).click();
+    await expect(page.getByRole("button", { name: "SARIF" })).toBeVisible({ timeout: 90_000 });
+    const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "CSV" }).click()]);
+    const text = (await (await dl.createReadStream())!.toArray()).map((c) => c.toString()).join("");
+    expect(text).toContain("cleartext_creds");
+    expect(text).not.toMatch(/Spring2026|Winter-2026/);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+  });
 });
 
 test("a broken rule is rejected with its line number", async ({ page }) => {
