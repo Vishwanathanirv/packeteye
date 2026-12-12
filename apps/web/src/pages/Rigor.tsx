@@ -33,6 +33,12 @@ function Table({ head, rows, label }: { head: string[]; rows: (string | number)[
   );
 }
 
+const realScore = (rows: { expected: string | null; result: string }[]) => {
+  const attacks = rows.filter((c) => c.expected);
+  const clean = rows.filter((c) => !c.expected);
+  return `${attacks.filter((c) => c.result === "found").length} of ${attacks.length} described attacks found, ${clean.filter((c) => c.result === "clean").length} of ${clean.length} ordinary captures left clean.`;
+};
+
 export function Rigor() {
   const r = rigor;
   const dns = r.dns;
@@ -45,7 +51,7 @@ export function Rigor() {
           {new Date(r.generatedAt).toISOString().slice(0, 16).replace("T", " ")} UTC
         </p>
         <p className="mt-2 max-w-2xl text-[13px] text-warn">{r.inputs}</p>
-        <p className="mt-1 max-w-2xl text-[13px] text-warn">{r.realCaptures}</p>
+        <p className="mt-1 max-w-2xl text-[13px] text-warn">{r.realCaptures ? "Real public captures are measured below, in their own table. All other figures use synthetic inputs." : "No capture from real traffic has been run through these checks."}</p>
       </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -77,6 +83,19 @@ export function Rigor() {
       </Panel>
 
       <Panel title="Clean office captures">
+        {r.realCaptures && (
+          <>
+            <p className="mb-2 max-w-2xl text-[13px] text-muted">
+              Public files from the Wireshark sample-captures wiki, not kept in this repository because their licence is not stated. What each one is, and the alert expected, comes from the wiki's own description of the file. The expectations were written after a first look at what the engine raised, so they are not blind. {realScore(r.realCaptures.rows)}
+            </p>
+            <Table
+              label="Real public captures"
+              head={["Capture", "Packets", "Source says", "Expected", "Raised", "Result"]}
+              rows={r.realCaptures.rows.map((c) => [c.file, num(c.packets), c.says, c.expected ?? "nothing", c.raised.length ? c.raised.join(", ") : "nothing", c.result])}
+            />
+            <p className="mt-2 max-w-2xl text-[13px] text-muted">A tiny set, picked by the author, not a benchmark of real-world accuracy. The two one-port nmap scans and the idle scan are missed because the scan detector needs several ports. A Telnet login typed one key at a time is not put back together. The remote shell on the DNS port is not recognised. The OS scan that also raised a flood alert counts as found.</p>
+          </>
+        )}
         <Table label="Clean captures" head={["Seed", "Packets", "Alerts"]} rows={r.benign.runs.map((c) => [c.seed, num(c.packets), c.alerts ? `${c.alerts}: ${c.types.join(", ")}` : 0])} />
         <p className="px-4 py-3 text-[11.5px] text-faint">HTTPS and QUIC from CDNs, video, mDNS, ping, and push keep-alives to Apple, Google and Microsoft. Any alert here is a false alarm.</p>
       </Panel>

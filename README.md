@@ -15,6 +15,7 @@ Live: https://packeteye.vercel.app
 - Exports Wireshark filters, Suricata rules, an nftables script, SARIF and CSV, with credentials hidden
 - An ignore list (.packeteye.yaml) for names and alert types you accept
 - Three simulated lab captures to try it without a file
+- `/rigor` also measures 13 public Wireshark sample captures when you run `node scripts/fetch-real.mjs <folder>` then `REAL_CAPS=<folder> npm run rigor`. Result: 3 of 8 described attacks found, 5 of 5 ordinary captures clean
 - Also runs a live simulator with rules, a what-if lab and Telegram alerts
 
 ## Measured

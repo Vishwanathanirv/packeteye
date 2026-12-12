@@ -318,3 +318,11 @@ test("the command menu runs any action by name, and the alert sound chimes for n
   await page.keyboard.press("Escape");
   await expect(console).toBeHidden();
 });
+
+test("the measured page shows real public captures with what was missed", async ({ page }) => {
+  await page.goto("/rigor");
+  await expect(page.getByRole("table", { name: "Real public captures" })).toBeVisible();
+  await expect(page.getByText("3 of 8 described attacks found, 5 of 5 ordinary captures left clean.")).toBeVisible();
+  await expect(page.getByRole("cell", { name: "telnet-raw.pcap" })).toBeVisible();
+  await expect(page.getByText("missed").first()).toBeVisible();
+});
