@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { LAB_IDS, LAB_SNAP, Sensor, labCapture, readCapture, trainBaseline, writeCapture, type Alert } from "../src";
+import { DEFAULT_CONFIG, LAB_IDS, LAB_SNAP, Sensor, labCapture, readCapture, trainBaseline, writeCapture, type Alert } from "../src";
 
-const run = (id: (typeof LAB_IDS)[number], format: "pcap" | "pcapng" = "pcap") => {
+const run = (id: (typeof LAB_IDS)[number], format: "pcap" | "pcapng" = "pcap", dedupMs?: number) => {
   const lab = labCapture(id);
   // Written the way the page writes them: frames cut to the snap length.
   const bytes = writeCapture(lab.packets, { format, snap: LAB_SNAP });
@@ -9,7 +9,7 @@ const run = (id: (typeof LAB_IDS)[number], format: "pcap" | "pcapng" = "pcap") =
   const cap = readCapture(bytes);
   expect(cap.error).toBeUndefined();
   const alerts: Alert[] = [];
-  const sensor = new Sensor({ model: trainBaseline({ seed: 99, minutes: 8 }), onAlert: (a, isNew) => isNew && alerts.push(a) });
+  const sensor = new Sensor({ ...(dedupMs ? { config: { ...DEFAULT_CONFIG, dedupMs } } : {}), model: trainBaseline({ seed: 99, minutes: 8 }), onAlert: (a, isNew) => isNew && alerts.push(a) });
   for (const p of cap.packets) sensor.ingest(p);
   sensor.flows.flush();
   return { lab, cap, alerts, sensor };
@@ -48,6 +48,15 @@ describe("lab captures", () => {
       sensor.flows.flush();
       expect(alerts.map((a) => `seed ${seed}: ${a.title}`)).toEqual([]);
     }
+  });
+
+  it("a whole-capture window gives one alert per finding, not one a minute", () => {
+    const { alerts } = run("c2-exfil", "pcap", 7 * 24 * 3_600_000);
+    const counts = new Map<string, number>();
+    for (const a of alerts) counts.set(`${a.type}|${a.src}|${a.dst}`, (counts.get(`${a.type}|${a.src}|${a.dst}`) ?? 0) + 1);
+    expect(alerts.length).toBeLessThanOrEqual(8);
+    expect(Math.max(...counts.values())).toBeLessThanOrEqual(2);
+    expect(alerts.some((a) => a.type === "beaconing")).toBe(true);
   });
 
   it("works through pcapng too", () => {

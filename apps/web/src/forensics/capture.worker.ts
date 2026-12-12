@@ -1,5 +1,5 @@
 import { CaptureError, SUPPORTED_LINKS, Sensor, decodeFrame, followStream, forEachFrame, frameBytes, hexDump, labCapture, LAB_SNAP, parseConfigFile, tlsInventory, trainBaseline, writeCapture, type Alert, type BaselineModel, type LabId, type Packet, type Suppress, DEFAULT_CONFIG } from "@packeteye/core";
-import { LIMITS, type Edge, type FrameView, type Node, type Progress, type Refusal, type Summary } from "./types";
+import { CAPTURE_DEDUP_MS, LIMITS, type Edge, type FrameView, type Node, type Progress, type Refusal, type Summary } from "./types";
 
 /**
  * Reads a capture on its own thread. Nothing here talks to a network: the file is read from the
@@ -33,7 +33,7 @@ function analyse(bytes: Uint8Array, name: string, lab: boolean, configText: stri
   const cfg = configText.trim() ? parseConfigFile(configText) : { suppress: { domains: [], types: [] } as Suppress, errors: [] as string[] };
 
   const alerts = new Map<string, Alert>();
-  const sensor = new Sensor({ config: { ...DEFAULT_CONFIG, suppress: cfg.suppress }, model: m, onAlert: (a) => alerts.set(a.id, { ...a }) });
+  const sensor = new Sensor({ config: { ...DEFAULT_CONFIG, dedupMs: CAPTURE_DEDUP_MS, suppress: cfg.suppress }, model: m, onAlert: (a) => alerts.set(a.id, { ...a }) });
   data = bytes;
   packets = [];
   let skipped = 0;
